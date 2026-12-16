@@ -1,406 +1,477 @@
-// ===== ECLIPSE: MODELOS PROCEDURAIS — MATERIAIS, HERÓIS, NPCs, FERAS E MONTARIAS =====
-let _toonGradient = null;
-function toonGradient() { if (!_toonGradient) _toonGradient = makeToonGradient([122, 176, 228, 255]); return _toonGradient; }
-const _matStore = new Map();
-function TOON(color) {
-  const k = 't' + color;
-  if (!_matStore.has(k)) _matStore.set(k, new THREE.MeshToonMaterial({ color, gradientMap: toonGradient() }));
-  return _matStore.get(k);
-}
-function BASIC(color, opacity = 1, additive = false) {
-  const k = 'b' + color + opacity + additive;
-  if (!_matStore.has(k)) _matStore.set(k, new THREE.MeshBasicMaterial({ color, transparent: opacity < 1 || additive, opacity, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending, depthWrite: opacity >= 1 && !additive }));
-  return _matStore.get(k);
-}
-function GLASS(color, opacity = 0.78) {
-  const k = 'g' + color + opacity;
-  if (!_matStore.has(k)) _matStore.set(k, new THREE.MeshToonMaterial({ color, gradientMap: toonGradient(), transparent: true, opacity }));
-  return _matStore.get(k);
-}
-function shade(hex, f) {
-  const c = new THREE.Color(hex); const hsl = {}; c.getHSL(hsl);
-  c.setHSL(hsl.h, clamp(hsl.s + (f > 0 ? -0.04 : 0.04), 0, 1), clamp(hsl.l + f, 0.05, 0.96));
-  return '#' + c.getHexString();
-}
-const Geo = {
-  sphere: new THREE.SphereGeometry(1, 12, 9),
-  sphereLo: new THREE.SphereGeometry(1, 8, 6),
-  box: new THREE.BoxGeometry(1, 1, 1),
-  cone: new THREE.ConeGeometry(1, 1, 8),
-  cone4: new THREE.ConeGeometry(1, 1, 4),
-  cone6: new THREE.ConeGeometry(1, 1, 6),
-  cyl: new THREE.CylinderGeometry(1, 1, 1, 10),
-  cyl6: new THREE.CylinderGeometry(1, 1, 1, 6),
-  taper: new THREE.CylinderGeometry(0.72, 1, 1, 9),
-  capsule: new THREE.CapsuleGeometry(1, 1, 4, 8),
-  torus: new THREE.TorusGeometry(1, 0.11, 6, 18),
-  octa: new THREE.OctahedronGeometry(1, 0),
-  ico: new THREE.IcosahedronGeometry(1, 0),
-  dodeca: new THREE.DodecahedronGeometry(1, 0),
-  plane: new THREE.PlaneGeometry(1, 1),
-  ring: new THREE.RingGeometry(0.72, 1, 28),
-};
-
-function add(parent, geo, mat, x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1, rx = 0, ry = 0, rz = 0) {
-  const m = new THREE.Mesh(geo, typeof mat === 'string' ? TOON(mat) : mat);
-  m.position.set(x, y, z); m.scale.set(sx, sy, sz); m.rotation.set(rx, ry, rz);
-  parent.add(m); return m;
-}
-function glowSprite(parent, color, size, x = 0, y = 0, z = 0, opacity = 0.85) {
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: FX.glowTex(color), color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false }));
-  s.position.set(x, y, z); s.scale.set(size, size, 1); parent.add(s); return s;
-}
-let _blobTex = null;
-function blobShadow(r = 0.75, opacity = 0.34) {
-  if (!_blobTex) {
-    const c = makeCanvas(128, 128), g = c.getContext('2d');
-    const gr = g.createRadialGradient(64, 64, 4, 64, 64, 62);
-    gr.addColorStop(0, 'rgba(0,0,0,.85)'); gr.addColorStop(0.55, 'rgba(0,0,0,.45)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
-    g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
-    _blobTex = new THREE.CanvasTexture(c);
-  }
-  const m = new THREE.Mesh(Geo.plane, new THREE.MeshBasicMaterial({ map: _blobTex, transparent: true, opacity, depthWrite: false, color: '#000000' }));
-  m.rotation.x = -Math.PI / 2; m.position.y = 0.05; m.scale.set(r * 2.4, r * 2.4, 1); m.renderOrder = 1;
+// ===== ECLIPSE: MODELOS PROCEDURAIS =====
+function mesh(geo, mat, x = 0, y = 0, z = 0) {
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(x, y, z);
+  m.castShadow = true; m.receiveShadow = false;
   return m;
 }
+function boxM(w, h, d, color, x, y, z) { return mesh(new THREE.BoxGeometry(w, h, d), toonMat(color), x, y, z); }
+function sphM(r, color, x, y, z, sx = 1, sy = 1, sz = 1) {
+  const m = mesh(new THREE.SphereGeometry(r, 12, 10), toonMat(color), x, y, z);
+  m.scale.set(sx, sy, sz); return m;
+}
+function capM(r, len, color, x, y, z) { return mesh(new THREE.CapsuleGeometry(r, len, 4, 8), toonMat(color), x, y, z); }
+function coneM(r, h, color, x, y, z, seg = 8) { return mesh(new THREE.ConeGeometry(r, h, seg), toonMat(color), x, y, z); }
+function cylM(r1, r2, h, color, x, y, z, seg = 8) { return mesh(new THREE.CylinderGeometry(r1, r2, h, seg), toonMat(color), x, y, z); }
 
-// ---------- ARMAS ----------
-function buildWeapon(kind, c = {}) {
+function makeWeapon(kind, color = '#dfe8f5', accent = '#f6c66b') {
   const g = new THREE.Group();
-  const accent = c.accent || '#f6c66b', glow = c.glow || '#ffd27a', metal = c.metal || '#e8eefc';
-  if (kind === 'sword') {
-    add(g, Geo.cyl, '#5b3a25', 0, 0, 0, 0.045, 0.26, 0.045);
-    add(g, Geo.sphere, accent, 0, -0.14, 0, 0.06, 0.06, 0.06);
-    add(g, Geo.box, accent, 0, 0.14, 0, 0.34, 0.06, 0.09);
-    add(g, Geo.box, metal, 0, 0.68, 0, 0.1, 1.0, 0.035);
-    add(g, Geo.box, '#ffffff', 0, 0.68, 0.022, 0.035, 0.96, 0.02);
-    add(g, Geo.cone, metal, 0, 1.27, 0, 0.07, 0.2, 0.035);
-    add(g, Geo.octa, BASIC(glow), 0, 0.14, 0.06, 0.055, 0.055, 0.04);
-    glowSprite(g, glow, 0.7, 0, 0.7, 0, 0.35);
+  if (kind === 'sword' || kind === 'greatsword') {
+    const big = kind === 'greatsword';
+    const blade = boxM(big ? .13 : .085, big ? 1.15 : .92, big ? .05 : .035, color, 0, big ? .78 : .66, 0);
+    blade.geometry.translate(0, 0, 0);
+    const tip = mesh(new THREE.ConeGeometry(big ? .075 : .05, .18, 4), toonMat(color), 0, big ? 1.42 : 1.18, 0);
+    const guard = boxM(big ? .4 : .28, .06, .09, accent, 0, .22, 0);
+    const grip = cylM(.035, .04, .26, '#5b3a2a', 0, .06, 0, 6);
+    const pommel = sphM(.06, accent, 0, -.08, 0);
+    g.add(blade, tip, guard, grip, pommel);
   } else if (kind === 'staff') {
-    add(g, Geo.cyl, '#6b4a32', 0, 0.55, 0, 0.038, 1.75, 0.038);
-    add(g, Geo.cyl, accent, 0, 1.38, 0, 0.065, 0.08, 0.065);
-    add(g, Geo.octa, BASIC(glow), 0, 1.58, 0, 0.15, 0.24, 0.15);
-    add(g, Geo.torus, accent, 0, 1.52, 0, 0.17, 0.17, 0.17, Math.PI / 2);
-    glowSprite(g, glow, 1.6, 0, 1.58, 0, 0.85);
+    const rod = cylM(.035, .045, 1.55, '#6b4b35', 0, .45, 0, 6);
+    const orb = sphM(.13, accent, 0, 1.28, 0);
+    orb.material = new THREE.MeshBasicMaterial({ color: accent });
+    const glow = glowSprite(accent, 1.4, .8); glow.position.set(0, 1.28, 0);
+    const ring = mesh(new THREE.TorusGeometry(.18, .018, 4, 14), glowMat(accent, .9), 0, 1.28, 0);
+    ring.rotation.x = Math.PI / 2;
+    g.add(rod, orb, glow, ring);
   } else if (kind === 'bow') {
-    const limb = add(g, new THREE.TorusGeometry(0.46, 0.035, 6, 16, Math.PI * 1.05), accent, -0.05, 0, 0, 1, 1, 1, 0, 0, Math.PI / 2 + 0.08);
-    add(g, Geo.box, '#f4f1e4', 0.0, 0, 0, 0.012, 0.92, 0.012);
-    add(g, Geo.sphere, BASIC(glow), -0.48, 0, 0, 0.05, 0.05, 0.05);
-    add(g, Geo.sphere, BASIC(glow), -0.48, 0.44, 0, 0.04, 0.04, 0.04);
-    add(g, Geo.sphere, BASIC(glow), -0.48, -0.44, 0, 0.04, 0.04, 0.04);
-    glowSprite(g, glow, 0.8, -0.45, 0, 0, 0.4);
-    g.rotation.z = 0;
-  } else if (kind === 'mace') {
-    add(g, Geo.cyl, '#c9b27a', 0, 0.55, 0, 0.038, 1.6, 0.038);
-    add(g, Geo.cyl, BASIC(glow), 0, 1.36, 0, 0.22, 0.055, 0.22, Math.PI / 2);
-    add(g, Geo.torus, accent, 0, 1.36, 0.03, 0.2, 0.2, 0.2);
-    for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + Math.PI / 4; add(g, Geo.cone, accent, Math.cos(a) * 0.26, 1.36 + Math.sin(a) * 0.26, 0.02, 0.05, 0.16, 0.05, 0, 0, a - Math.PI / 2); }
-    add(g, Geo.octa, BASIC('#ffffff'), 0, 1.36, 0.08, 0.09, 0.09, 0.04);
-    glowSprite(g, glow, 1.7, 0, 1.36, 0.04, 0.8);
+    const arc = mesh(new THREE.TorusGeometry(.46, .032, 4, 18, Math.PI * 1.05), toonMat('#8b5a36'), 0, 0, 0);
+    arc.rotation.z = -Math.PI / 2;
+    const string = cylM(.006, .006, .84, '#e8e3d6', .1, 0, 0, 4);
+    string.rotation.z = Math.PI / 2;
+    const grip = cylM(.045, .045, .16, accent, -.4, 0, 0, 6);
+    grip.rotation.z = Math.PI / 2;
+    g.add(arc, string, grip);
+  } else if (kind === 'scepter') {
+    const rod = cylM(.032, .04, 1.15, '#d8c9a3', 0, .34, 0, 6);
+    const star = mesh(new THREE.OctahedronGeometry(.14, 0), new THREE.MeshBasicMaterial({ color: accent }), 0, .98, 0);
+    const glow = glowSprite(accent, 1.2, .85); glow.position.set(0, .98, 0);
+    const ring = mesh(new THREE.TorusGeometry(.2, .02, 4, 16), glowMat(accent, .9), 0, .98, 0);
+    g.add(rod, star, glow, ring);
   } else if (kind === 'club') {
-    add(g, Geo.taper, '#6b4a2e', 0, 0.45, 0, 0.11, 0.95, 0.11);
-    add(g, Geo.sphere, '#7d5a39', 0, 0.88, 0, 0.2, 0.22, 0.2);
-    for (let i = 0; i < 4; i++) add(g, Geo.cone, '#cfd5e0', Math.cos(i * 1.57) * 0.17, 0.9, Math.sin(i * 1.57) * 0.17, 0.045, 0.16, 0.045, Math.sin(i * 1.57) * 1.2, 0, -Math.cos(i * 1.57) * 1.2);
-  } else if (kind === 'scythe') {
-    add(g, Geo.cyl, '#3a2e55', 0, 0.7, 0, 0.04, 2.0, 0.04);
-    add(g, new THREE.TorusGeometry(0.38, 0.06, 6, 14, Math.PI * 1.1), BASIC(glow, 0.9), 0.26, 1.55, 0, 1, 1, 1, 0, 0, -0.5);
-    add(g, Geo.octa, BASIC(glow), -0.06, 1.84, 0, 0.1, 0.16, 0.1);
-    glowSprite(g, glow, 1.6, 0.1, 1.65, 0, 0.7);
-  } else if (kind === 'flame') {
-    add(g, Geo.cyl, '#3d2b3a', 0, 0.55, 0, 0.04, 1.7, 0.04);
-    add(g, Geo.octa, BASIC(glow), 0, 1.55, 0, 0.16, 0.24, 0.16);
-    add(g, Geo.cone, BASIC('#ffe08a'), 0, 1.75, 0, 0.1, 0.28, 0.1);
-    glowSprite(g, glow, 1.8, 0, 1.62, 0, 0.9);
-  } else if (kind === 'daggers') {
-    add(g, Geo.box, metal, 0, 0.35, 0, 0.07, 0.62, 0.03);
-    add(g, Geo.cone, metal, 0, 0.74, 0, 0.05, 0.16, 0.03);
-    add(g, Geo.box, accent, 0, 0.04, 0, 0.2, 0.05, 0.07);
-    add(g, Geo.cyl, '#4a3020', 0, -0.1, 0, 0.04, 0.2, 0.04);
+    const rod = cylM(.045, .07, .7, '#6b4b35', 0, .3, 0, 6);
+    const head = sphM(.16, '#5f4a36', 0, .7, 0, 1, 1.25, 1);
+    g.add(rod, head);
+  } else if (kind === 'dagger') {
+    g.add(boxM(.06, .45, .03, color, 0, .35, 0), boxM(.18, .04, .06, accent, 0, .12, 0));
   }
   return g;
 }
 
-// ---------- HUMANOIDE GENÉRICO (HERÓIS, NPCs, GOBLINS, ESQUELETOS, CULTISTAS) ----------
-function buildHumanoid(cfg) {
-  const C = Object.assign({
-    skin: '#ffd7b5', hair: '#5a3a2a', hairStyle: 'short', top: '#3b4a7a', pants: '#2a2d45', boots: '#5a3d28',
-    accent: '#f6c66b', eye: '#26283a', eyeGlow: false, scale: 1, weapon: null, weaponColor: null, weaponGlow: '#ffd27a',
-    scarf: null, cape: null, robe: null, skirt: null, armor: null, sleeve: null, hood: null, hat: null,
-    crown: false, halo: false, bone: false, pauldron: null, ear: null, glove: null, bald: false, tall: 1,
-  }, cfg);
-  const root = new THREE.Group();
-  const body = new THREE.Group(); body.name = 'body'; root.add(body);
-  const skinM = TOON(C.skin), topM = TOON(C.top), pantsM = TOON(C.pants), bootM = TOON(C.boots), hairM = TOON(C.hair), accentM = TOON(C.accent), eyeM = BASIC(C.eye);
-  const armM = C.sleeve ? TOON(C.sleeve) : topM;
-  const handM = C.glove ? TOON(C.glove) : C.bone ? TOON(C.skin) : skinM;
-
-  const legL = new THREE.Group(), legR = new THREE.Group();
-  legL.position.set(-0.16, 0.88, 0); legR.position.set(0.16, 0.88, 0); body.add(legL, legR);
-  for (const leg of [legL, legR]) {
-    add(leg, Geo.capsule, C.bone ? skinM : pantsM, 0, -0.34, 0, C.bone ? 0.07 : 0.115, 0.2, C.bone ? 0.07 : 0.115);
-    if (!C.bone) add(leg, Geo.box, bootM, 0, -0.75, 0.05, 0.22, 0.17, 0.33);
-    if (C.armor) add(leg, Geo.box, TOON(C.accent), 0, -0.56, 0.02, 0.23, 0.07, 0.25);
+function buildHumanoid(o = {}) {
+  const g = new THREE.Group();
+  const skin = o.skin || '#f0c9a0', hair = o.hair || '#4a3020', cloth = o.cloth || '#3c5a8a', cloth2 = o.cloth2 || '#e7dcc1';
+  const accent = o.accent || '#f6c66b', boot = o.boot || '#3a2c22';
+  const female = !!o.female;
+  const scale = o.scale || 1;
+  g.scale.setScalar(scale);
+  const torso = new THREE.Group(); torso.position.y = 1.16; g.add(torso);
+  const chest = capM(.26, .34, cloth, 0, .1, 0); chest.scale.set(1.15, 1, .78); torso.add(chest);
+  const belt = cylM(.27, .27, .1, boot, 0, -.18, 0, 10); belt.scale.z = .8; torso.add(belt);
+  const buckle = boxM(.09, .07, .03, accent, 0, -.18, .22); torso.add(buckle);
+  if (o.robe) {
+    const skirt = coneM(.46, .8, cloth, 0, -.55, 0, 10); torso.add(skirt);
+    const trim = mesh(new THREE.TorusGeometry(.4, .025, 4, 18), toonMat(accent), 0, -.9, 0); trim.rotation.x = Math.PI / 2; torso.add(trim);
+  } else {
+    const hipL = boxM(.15, .26, .2, cloth2, -.14, -.25, 0); torso.add(hipL);
+    const hipR = boxM(.15, .26, .2, cloth2, .14, -.25, 0); torso.add(hipR);
   }
-  // torso
-  add(body, Geo.capsule, topM, 0, 1.22, 0, 0.28, 0.21, 0.2);
-  add(body, Geo.cyl, accentM, 0, 1.02, 0, 0.3, 0.07, 0.24);
-  if (C.armor) {
-    add(body, Geo.box, TOON(C.armor), 0, 1.3, 0.17, 0.36, 0.3, 0.1);
-    add(body, Geo.octa, accentM, 0, 1.32, 0.23, 0.06, 0.08, 0.03);
+  if (o.cape) {
+    const cape = boxM(.56, .95, .045, o.cape, 0, -.18, -.2);
+    cape.rotation.x = .07; torso.add(cape);
   }
-  if (C.bone) {
-    for (let i = 0; i < 3; i++) add(body, Geo.box, skinM, 0, 1.34 - i * 0.13, 0.2, 0.3 - i * 0.03, 0.045, 0.05);
-    add(body, Geo.box, skinM, 0, 1.18, 0.0, 0.08, 0.5, 0.12);
-  }
-  if (C.robe) {
-    add(body, Geo.cone, TOON(C.robe), 0, 0.46, 0, 0.45, 0.95, 0.45);
-    add(body, new THREE.TorusGeometry(0.42, 0.035, 6, 20), accentM, 0, 0.06, 0, 1, 1, 1, Math.PI / 2).scale.set(1, 1, 1);
-    add(body, Geo.cone, TOON(C.top), 0, 1.08, 0, 0.33, 0.5, 0.28);
-  } else if (C.skirt) {
-    add(body, Geo.cone, TOON(C.skirt), 0, 0.82, 0, 0.4, 0.62, 0.36);
-  }
-  if (C.cape) {
-    const cape = add(body, Geo.box, TOON(C.cape), 0, 1.05, -0.24, 0.52, 0.95, 0.05, 0.14, 0, 0);
-    add(body, Geo.sphere, TOON(C.cape), 0, 1.48, -0.12, 0.3, 0.14, 0.2);
-  }
-  if (C.scarf) {
-    add(body, Geo.torus, TOON(C.scarf), 0, 1.5, 0.01, 0.25, 0.25, 0.3, Math.PI / 2);
-    const tail = add(body, Geo.box, TOON(C.scarf), 0.14, 1.2, -0.27, 0.17, 0.58, 0.055, 0.28, 0, -0.12);
-    C._scarfTail = tail;
+  // cabeça
+  const headG = new THREE.Group(); headG.position.y = 1.68; g.add(headG);
+  const head = sphM(.205, skin, 0, 0, 0, 1, 1.08, 1); headG.add(head);
+  const jaw = sphM(.16, skin, 0, -.08, .045, 1, .8, .95); headG.add(jaw);
+  const eyeL = sphM(.028, '#1c2230', -.072, .025, .18); const eyeR = sphM(.028, '#1c2230', .072, .025, .18);
+  headG.add(eyeL, eyeR);
+  const shineL = sphM(.009, '#ffffff', -.065, .04, .2); const shineR = sphM(.009, '#ffffff', .079, .04, .2); headG.add(shineL, shineR);
+  if (o.ears) { const e1 = coneM(.06, .18, skin, -.2, .02, -.02, 5); e1.rotation.z = .6; const e2 = e1.clone(); e2.position.x = .2; e2.rotation.z = -.6; headG.add(e1, e2); }
+  if (o.halo) { const halo = mesh(new THREE.TorusGeometry(.22, .018, 4, 20), glowMat(accent, .9), 0, .32, 0); halo.rotation.x = Math.PI / 2; headG.add(halo); }
+  // cabelo
+  const hairM = toonMat(hair);
+  if (o.hood) {
+    const hood = sphM(.25, cloth, 0, .04, -.03, 1, 1.12, 1.02); headG.add(hood);
+    const brim = coneM(.3, .28, cloth, 0, .2, -.05, 8); headG.add(brim);
+  } else {
+    const top = sphM(.222, hair, 0, .07, -.02, 1, .82, 1.02); headG.add(top);
+    if (o.longHair || female) {
+      const back = boxM(.3, .48, .14, hair, 0, -.22, -.14); headG.add(back);
+      const tail = capM(.055, .34, hair, .16, -.18, -.1); tail.rotation.z = .25; headG.add(tail);
+    }
+    if (o.ponytail) { const tail = capM(.06, .3, hair, 0, .03, -.25); tail.rotation.x = -.5; headG.add(tail); }
+    const bang = boxM(.36, .08, .12, hair, 0, .14, .13); headG.add(bang);
   }
   // braços
-  const armL = new THREE.Group(), armR = new THREE.Group();
-  armL.position.set(-0.37, 1.45, 0); armR.position.set(0.37, 1.45, 0); body.add(armL, armR);
-  for (const [arm, side] of [[armL, -1], [armR, 1]]) {
-    arm.rotation.z = side * 0.15;
-    add(arm, Geo.capsule, armM, 0, -0.28, 0, C.bone ? 0.065 : 0.095, 0.19, C.bone ? 0.065 : 0.095);
-    add(arm, Geo.sphere, handM, 0, -0.58, 0.01, C.bone ? 0.085 : 0.1, C.bone ? 0.085 : 0.1, C.bone ? 0.085 : 0.1);
-    if (C.pauldron) add(arm, Geo.sphere, TOON(C.pauldron), side * 0.03, 0.04, 0, 0.19, 0.14, 0.19);
-    if (C.sleeve && !C.pauldron) add(arm, Geo.sphere, TOON(C.accent), 0, -0.47, 0, 0.13, 0.07, 0.13);
+  function arm(side) {
+    const a = new THREE.Group(); a.position.set(.34 * side, 1.42, 0); g.add(a);
+    const upper = capM(.075, .26, cloth, 0, -.16, 0); upper.rotation.z = side * -.08; a.add(upper);
+    const fore = capM(.065, .24, o.sleeve || skin, 0, -.48, 0); a.add(fore);
+    const hand = sphM(.072, skin, 0, -.65, 0); a.add(hand);
+    if (o.shoulder) { const sh = sphM(.15, o.shoulder, 0, -.02, 0, 1.2, .8, 1.1); a.add(sh); }
+    return a;
   }
-  // cabeça
-  const headG = new THREE.Group(); headG.position.set(0, 1.7, 0); body.add(headG);
-  add(headG, Geo.sphere, skinM, 0, 0.02, 0, 0.3, 0.31, 0.29);
-  if (C.bone) {
-    add(headG, Geo.sphere, skinM, 0, 0.02, 0, 0.25, 0.27, 0.25);
-    add(headG, Geo.box, skinM, 0, -0.24, 0.08, 0.2, 0.14, 0.2);
-    for (const sx of [-1, 1]) {
-      add(headG, Geo.sphere, BASIC('#16121f'), sx * 0.1, 0.03, 0.21, 0.085, 0.1, 0.06);
-      add(headG, Geo.sphere, BASIC(C.eye), sx * 0.1, 0.03, 0.255, 0.035, 0.045, 0.025);
-    }
-    add(headG, Geo.box, BASIC('#16121f'), 1.5, -0.12, 0.19, 0.05, 0.07, 0.02);
-  } else {
-    for (const sx of [-1, 1]) {
-      add(headG, Geo.sphere, eyeM, sx * 0.11, 0.0, 0.262, 0.045, 0.072, 0.03);
-      add(headG, Geo.sphere, BASIC(C.eyeGlow ? C.eye : '#ffffff'), sx * 0.095, 0.035, 0.288, 0.018, 0.024, 0.012);
-    }
-    add(headG, Geo.box, BASIC(C.eyeGlow ? C.eye : '#c96a6a'), 0, -0.12, 0.275, 0.07, 0.018, 0.02);
+  const lArm = arm(-1), rArm = arm(1);
+  // pernas
+  function leg(side) {
+    const l = new THREE.Group(); l.position.set(.15 * side, .95, 0); g.add(l);
+    const thigh = capM(.095, .28, cloth2, 0, -.18, 0); l.add(thigh);
+    const shin = capM(.08, .28, o.legColor || boot, 0, -.52, 0); l.add(shin);
+    const foot = boxM(.15, .1, .26, boot, 0, -.7, .05); l.add(foot);
+    return l;
   }
-  if (!C.bald && !C.bone && !C.hood && !C.hat) {
-    add(headG, Geo.sphere, hairM, 0, 0.1, -0.05, 0.325, 0.3, 0.325);
-    for (const [bx, bz, ry] of [[-0.14, 0.24, 0.25], [0, 0.27, 0], [0.14, 0.24, -0.25]]) {
-      add(headG, Geo.cone, hairM, bx, 0.1, bz, 0.085, 0.24, 0.07, Math.PI, 0, ry);
-    }
-    add(headG, Geo.box, hairM, -0.27, -0.08, 0.08, 0.07, 0.34, 0.16);
-    add(headG, Geo.box, hairM, 0.27, -0.08, 0.08, 0.07, 0.34, 0.16);
-    if (C.hairStyle === 'spiky') {
-      add(headG, Geo.cone, hairM, 0, 0.38, -0.02, 0.15, 0.34, 0.15, -0.15, 0, 0.1);
-      add(headG, Geo.cone, hairM, -0.18, 0.34, -0.05, 0.12, 0.3, 0.12, -0.1, 0, 0.55);
-      add(headG, Geo.cone, hairM, 0.18, 0.33, -0.06, 0.12, 0.3, 0.12, -0.1, 0, -0.6);
-      add(headG, Geo.cone, hairM, -0.1, 0.34, 0.14, 0.1, 0.24, 0.1, 0.45, 0, 0.32);
-      add(headG, Geo.cone, hairM, 0.12, 0.33, 0.14, 0.1, 0.22, 0.1, 0.5, 0, -0.3);
-      add(headG, Geo.cone, hairM, 0, 0.34, -0.24, 0.12, 0.3, 0.12, -0.7, 0, 0);
-    } else if (C.hairStyle === 'long') {
-      add(headG, Geo.capsule, hairM, 0, -0.22, -0.2, 0.27, 0.42, 0.17);
-      add(headG, Geo.capsule, hairM, 0, -0.5, -0.26, 0.2, 0.28, 0.12);
-    } else if (C.hairStyle === 'ponytail') {
-      add(headG, Geo.capsule, hairM, 0, 0.05, -0.43, 0.09, 0.42, 0.09, 0.65, 0, 0);
-      add(headG, Geo.sphere, accentM, 0, 0.16, -0.3, 0.09, 0.07, 0.09);
-    } else if (C.hairStyle === 'bob') {
-      add(headG, Geo.sphere, hairM, 0, -0.08, -0.08, 0.34, 0.28, 0.3);
-    }
-  }
-  if (C.hood) {
-    add(headG, Geo.sphere, TOON(C.hood), 0, 0.08, -0.1, 0.39, 0.38, 0.34);
-    add(headG, Geo.cone, TOON(C.hood), 0, 0.22, -0.48, 0.2, 0.42, 0.2, -1.1, 0, 0);
-    add(headG, Geo.cone, TOON(C.hood), 0, 0.46, -0.06, 0.18, 0.3, 0.18, -0.3, 0, 0);
-  }
-  if (C.hat) {
-    add(headG, Geo.sphere, hairM, 0, 0.1, -0.05, 0.325, 0.3, 0.325);
-    add(headG, Geo.cyl, TOON(C.hat), 0, 0.3, -0.02, 0.56, 0.04, 0.56, 0.08, 0, 0.06);
-    add(headG, Geo.cone, TOON(C.hat), 0.03, 0.66, -0.06, 0.31, 0.62, 0.31, -0.1, 0, 0.08);
-    add(headG, Geo.cyl, accentM, 0.02, 0.4, -0.03, 0.33, 0.07, 0.33, 0.08, 0, 0.06);
-    add(headG, Geo.octa, accentM, 0.02, 0.42, 0.31, 0.07, 0.09, 0.04);
-  }
-  if (C.crown) {
-    add(headG, new THREE.TorusGeometry(0.26, 0.04, 6, 18), accentM, 0, 0.18, 0, 1, 1, 1, Math.PI / 2);
-    for (let i = 0; i < 5; i++) { const a = i / 5 * TAU; add(headG, Geo.cone, accentM, Math.cos(a) * 0.25, 0.3, Math.sin(a) * 0.25, 0.05, 0.16, 0.05); }
-  }
-  if (C.halo) {
-    const h = add(headG, new THREE.TorusGeometry(0.3, 0.035, 6, 22), BASIC('#ffe9a0'), 0, 0.52, -0.04, 1, 1, 1, Math.PI / 2);
-    h.name = 'halo';
-    glowSprite(headG, '#ffe9a0', 1.5, 0, 0.52, -0.04, 0.5);
-  }
-  if (C.ear) {
-    for (const sx of [-1, 1]) add(headG, Geo.cone, TOON(C.ear), sx * 0.36, 0.06, -0.02, 0.075, 0.36, 0.16, 0, 0, sx * -1.45);
-  }
+  const lLeg = leg(-1), rLeg = leg(1);
   // arma
-  let weapon = null;
-  const hand = C.weapon === 'bow' ? armL : armR;
-  const wp = C.weapon === 'bow' ? new THREE.Vector3(-0.02, -0.58, 0.05) : new THREE.Vector3(0, -0.6, 0.04);
-  if (C.weapon) {
-    weapon = buildWeapon(C.weapon, { accent: C.weaponColor || C.accent, glow: C.weaponGlow, metal: C.weaponMetal });
-    weapon.position.copy(wp); hand.add(weapon);
+  let weapon = null, weaponPivot = null;
+  if (o.weapon) {
+    weapon = makeWeapon(o.weapon, o.weaponColor || '#dfe8f5', accent);
+    weaponPivot = new THREE.Group(); weaponPivot.position.set(0, -.62, .02); weaponPivot.rotation.x = -.2;
+    weaponPivot.add(weapon); rArm.add(weaponPivot);
   }
-  root.add(blobShadow(0.82 * C.scale * (C.robe ? 1.1 : 1)));
-  root.scale.setScalar(C.scale);
-  root.userData = { parts: { body, legL, legR, armL, armR, headG, weapon, handR: armR, handL: armL, scarfTail: C._scarfTail || null }, kind: 'humanoid', height: 2.1 * C.scale, seat: 1.45 };
-  return root;
+  g.userData.rig = 'humanoid';
+  g.userData.parts = { torso, head: headG, lArm, rArm, lLeg, rLeg, weapon, weaponPivot, hairM };
+  g.userData.height = 1.9 * scale;
+  g.userData.radius = .45 * scale;
+  g.userData.phase = Math.random() * 8;
+  return g;
 }
 
-function buildHero(classId) {
-  const specs = {
-    espadachim: {
-      hair: '#f4ead6', hairStyle: 'spiky', skin: '#ffd6b4', top: '#2c3763', pants: '#1e2440', boots: '#6d4a2c', accent: '#ff6d57',
-      armor: '#cfd9ee', pauldron: '#b9c6e2', scarf: '#ff6d57', weapon: 'sword', weaponColor: '#f6c66b', weaponGlow: '#8fe0ff', eye: '#3559a0', glove: '#3a2d3f',
-    },
-    arcanista: {
-      hair: '#d8c2ff', hairStyle: 'long', skin: '#ffe0c8', top: '#4b2f8c', pants: '#2a1f4a', boots: '#3a2a5c', accent: '#f6c66b',
-      robe: '#5a3aa3', hat: '#452a82', cape: '#3b2470', weapon: 'staff', weaponColor: '#f6c66b', weaponGlow: '#c09bff', eye: '#8f5cff', sleeve: '#5a3aa3',
-    },
-    arqueira: {
-      hair: '#f2c56b', hairStyle: 'ponytail', skin: '#ffd9bd', top: '#2f6b48', pants: '#3d3426', boots: '#6a4a2c', accent: '#9fe06c',
-      hood: '#3e8560', cape: '#2f6b4c', sleeve: '#d9d2bd', weapon: 'bow', weaponColor: '#8a5a34', weaponGlow: '#c8ff6e', eye: '#3d8a4f', glove: '#5a3d28', skirt: '#3a5c3f',
-    },
-    cleriga: {
-      hair: '#ffe6a8', hairStyle: 'long', skin: '#ffe0c6', top: '#f3ead4', pants: '#d9cfbb', boots: '#b08a52', accent: '#ffd06a',
-      robe: '#f5edda', cape: '#e9dcc0', crown: true, halo: true, weapon: 'mace', weaponColor: '#f6c66b', weaponGlow: '#ffe58f', eye: '#4d7fc4', sleeve: '#f3ead4', weaponMetal: '#fff6dd',
-    },
-  };
-  const model = buildHumanoid(specs[classId] || specs.espadachim);
-  model.userData.classId = classId;
-  return model;
-}
-
-function buildNpcModel(role, color, guildColor) {
-  const specs = {
-    quest: { top: '#3c4a78', robe: '#2f3a62', accent: '#f6c66b', hair: '#d9d3c7', hairStyle: 'long', cape: '#26304f', weapon: 'staff', weaponGlow: '#ffe6a8', weaponColor: '#f6c66b', skin: '#f4d2b4' },
-    merchant: { top: '#7a3f2e', pants: '#3f2f2a', boots: '#4c3224', accent: '#f6c66b', hair: '#6b3a22', hairStyle: 'bob', skin: '#f6d3b4', skirt: '#8a4632', cape: null },
-    guild: { top: guildColor || '#3c4a78', armor: '#cdd6e8', pauldron: '#b9c4dc', pants: '#2a2f4a', boots: '#4e3c30', accent: '#f6c66b', hair: '#e9e2d2', hairStyle: 'short', skin: '#f3cfae', weapon: 'sword', weaponGlow: '#ffe0a0', weaponColor: '#f6c66b', cape: shade(guildColor || '#3c4a78', -0.12) },
-    stable: { top: '#5d6b3a', pants: '#4a3b2a', boots: '#5a3d28', accent: '#e0b56a', hair: '#b5653a', hairStyle: 'ponytail', skin: '#f6d2b0', cape: '#7a5a3a', sleeve: '#d9cfb8' },
-  };
-  return buildHumanoid(specs[role] || specs.quest);
-}
-
-// ---------- FERAS QUADRÚPEDES (CAVALO, LOBO, DRAGÃO) ----------
-function buildBeast(kind, cfg = {}) {
-  const C = Object.assign({
-    color: '#5b6c8c', belly: '#a8b2c6', legColor: null, hoof: '#3a3038', eye: '#ff5c4d', eyeGlow: true,
-    accent: '#9fe8ff', mane: null, saddle: null, scale: 1, saddleColor: '#b8453e', wingColor: '#8fe1ff',
-  }, cfg);
-  const root = new THREE.Group();
-  const body = new THREE.Group(); root.add(body);
-  const col = TOON(C.color), legM = TOON(C.legColor || shade(C.color, -0.06)), bellyM = TOON(C.belly), accentM = TOON(C.accent), eyeM = BASIC(C.eye);
-  let by, bw, bh, bl, legLen, legR, legX, legZ, neck, head;
-  const wingList = [];
-  if (kind === 'horse') {
-    by = 1.08; bw = 0.3; bh = 0.33; bl = 0.5; legLen = 0.7; legR = 0.07; legX = 0.19; legZ = 0.47;
-    neck = { x: 0, y: 1.42, z: 0.58, rx: 0.42, s: [0.17, 0.34, 0.17] };
-    head = { x: 0, y: 1.9, z: 0.98, w: 0.26, h: 0.3, d: 0.34 };
-  } else if (kind === 'wolf') {
-    by = 0.94; bw = 0.27; bh = 0.3; bl = 0.46; legLen = 0.58; legR = 0.066; legX = 0.17; legZ = 0.42;
-    neck = { x: 0, y: 1.12, z: 0.44, rx: 0.85, s: [0.19, 0.24, 0.19] };
-    head = { x: 0, y: 1.3, z: 0.68, w: 0.28, h: 0.26, d: 0.32 };
-  } else { // dragon
-    by = 1.18; bw = 0.34; bh = 0.38; bl = 0.56; legLen = 0.74; legR = 0.085; legX = 0.23; legZ = 0.48;
-    neck = { x: 0, y: 1.55, z: 0.62, rx: 0.5, s: [0.18, 0.4, 0.18] };
-    head = { x: 0, y: 2.26, z: 1.02, w: 0.3, h: 0.3, d: 0.38 };
+function makePlayerModel(classId) {
+  let m;
+  if (classId === 'espadachim') {
+    m = buildHumanoid({ hair: '#7a3d24', cloth: '#a34a32', cloth2: '#5b3a2a', accent: '#ffcf6b', boot: '#3a241a', cape: '#c95d4b', shoulder: '#8d99ad', weapon: 'sword', weaponColor: '#e9eef8' });
+  } else if (classId === 'arcanista') {
+    m = buildHumanoid({ hair: '#c9b6ff', cloth: '#4b3d86', cloth2: '#2b2550', accent: '#b896ff', boot: '#2c2438', robe: true, hood: true, female: true, weapon: 'staff', weaponColor: '#8f7bcf' });
+  } else if (classId === 'arqueira') {
+    m = buildHumanoid({ hair: '#8a5a36', cloth: '#3d6b48', cloth2: '#4f3a28', accent: '#9ff07e', boot: '#3b2a1e', hood: false, ponytail: true, female: true, shoulder: '#6b7a4a', weapon: 'bow', weaponColor: '#9ff07e' });
+  } else {
+    m = buildHumanoid({ hair: '#f2dc9b', cloth: '#e7dcc1', cloth2: '#c9b98f', accent: '#ffe28a', boot: '#8a6a2e', robe: true, female: true, halo: true, weapon: 'scepter', weaponColor: '#ffe28a' });
   }
-  // tronco
-  add(body, Geo.capsule, col, 0, by, 0, bw, bl, bh, Math.PI / 2);
-  add(body, Geo.sphere, col, 0, by + 0.02, legZ * 0.85, bw * 1.03, bh * 1.05, bh * 0.95);
-  add(body, Geo.sphere, col, 0, by, -legZ * 0.9, bw * 1.06, bh * 1.05, bh * 1.0);
-  add(body, Geo.capsule, bellyM, 0, by - bh * 0.52, 0.03, bw * 0.8, bl * 0.86, bh * 0.5, Math.PI / 2);
-  // patas
+  m.userData.classId = classId;
+  return m;
+}
+
+function makeNPCModel(role = 'villager', color = '#4a6b8a') {
+  const opts = {
+    skin: role === 'goblin' ? '#8fbe62' : '#e9b98d', hair: '#4a3020', cloth: color, cloth2: '#4a3a2a',
+    accent: '#f6c66b', boot: '#3a2c22', robe: role === 'mage' || role === 'guild' || role === 'healer',
+    hood: role === 'mage' || role === 'guild', female: role === 'healer' || role === 'merchant',
+    halo: role === 'healer', weapon: role === 'blacksmith' ? 'club' : role === 'guild' ? 'staff' : role === 'healer' ? 'scepter' : null,
+    weaponColor: '#cfd8e6'
+  };
+  if (role === 'blacksmith') { opts.cloth = '#6b4b35'; opts.shoulder = '#8d99ad'; }
+  if (role === 'guard') { opts.shoulder = '#9aa9b8'; opts.weapon = 'sword'; opts.cloth = '#3d4d6b'; }
+  if (role === 'merchant') { opts.cloth = '#7a5a2e'; opts.accent = '#ffd27a'; }
+  const m = buildHumanoid(opts);
+  m.userData.role = role;
+  return m;
+}
+
+// ---------- INIMIGOS ----------
+function makeSlime(color = '#58c97d') {
+  const g = new THREE.Group();
+  const body = sphM(.72, color, 0, .62, 0, 1, .85, 1); body.material = new THREE.MeshToonMaterial({ color, gradientMap: TOON_GRAD, transparent: true, opacity: .92 });
+  const core = sphM(.26, '#d9ffe4', 0, .58, 0); core.material = new THREE.MeshBasicMaterial({ color: 0xe6fff0, transparent: true, opacity: .55 });
+  const eyeL = sphM(.075, '#152019', -.2, .76, .58); const eyeR = sphM(.075, '#152019', .2, .76, .58);
+  const shine = sphM(.022, '#fff', -.18, .79, .65); const shine2 = shine.clone(); shine2.position.x = .22;
+  g.add(body, core, eyeL, eyeR, shine, shine2);
+  g.userData.rig = 'slime'; g.userData.parts = { body, core }; g.userData.height = 1.2; g.userData.radius = .75;
+  return g;
+}
+function makeWolf(color = '#7b6a5a', scale = 1) {
+  const g = new THREE.Group(); g.scale.setScalar(scale);
+  const body = capM(.34, .78, color, 0, 1.02, 0); body.rotation.z = Math.PI / 2; body.scale.set(1, 1, .95); g.add(body);
+  const chest = sphM(.36, color, 0, 1.04, .35, 1.05, 1.1, .9); g.add(chest);
+  const head = new THREE.Group(); head.position.set(0, 1.28, .62); g.add(head);
+  head.add(sphM(.27, color, 0, 0, 0, 1, .95, 1.15));
+  head.add(sphM(.18, color, 0, -.05, .26, .9, .7, 1.2));
+  head.add(sphM(.07, '#22262e', 0, -.02, .46));
+  const earL = coneM(.09, .22, color, -.16, .22, -.03, 5); const earR = earL.clone(); earR.position.x = .16; head.add(earL, earR);
+  head.add(sphM(.045, '#ffd35c', -.11, .06, .21), sphM(.045, '#ffd35c', .11, .06, .21));
   const legs = [];
-  const legPos = [[-legX, legZ], [legX, legZ], [-legX, -legZ], [legX, -legZ]];
-  for (const [lx, lz] of legPos) {
-    const pivot = new THREE.Group(); pivot.position.set(lx, by - bh * 0.6, lz); body.add(pivot);
-    add(pivot, Geo.capsule, legM, 0, -legLen * 0.36, 0, legR, legLen * 0.34, legR);
-    add(pivot, Geo.sphere, col, 0, 0.02, 0, legR * 1.5, legR * 1.5, legR * 1.6);
-    if (kind === 'horse') add(pivot, Geo.box, TOON(C.hoof), 0, -legLen * 0.72, 0.02, legR * 2.1, legR * 1.3, legR * 2.3);
-    else add(pivot, Geo.sphere, TOON(C.hoof), 0, -legLen * 0.7, 0.05, legR * 1.45, legR * 0.9, legR * 1.9);
-    if (kind === 'dragon') for (let i = 0; i < 3; i++) add(pivot, Geo.cone, accentM, (i - 1) * legR * 1.4, -legLen * 0.74, 0.13, 0.025, 0.09, 0.025, 1.2, 0, 0);
-    legs.push(pivot);
+  for (const [x, z] of [[-.22, .32], [.22, .32], [-.22, -.32], [.22, -.32]]) {
+    const l = new THREE.Group(); l.position.set(x, .82, z); g.add(l);
+    l.add(capM(.075, .38, color, 0, -.2, 0)); l.add(boxM(.13, .08, .2, '#4a3a2a', 0, -.44, .04)); legs.push(l);
   }
-  // pescoço
-  const neckG = new THREE.Group(); neckG.position.set(neck.x, neck.y, neck.z); neckG.rotation.x = neck.rx; body.add(neckG);
-  add(neckG, Geo.capsule, col, 0, 0.34, 0, neck.s[0], neck.s[1], neck.s[2]);
-  add(neckG, Geo.capsule, bellyM, 0, 0.26, 0.07, neck.s[0] * 0.6, neck.s[1] * 0.8, neck.s[2] * 0.5);
-  // cabeça
-  const headG = new THREE.Group(); headG.position.set(head.x, head.y, head.z); body.add(headG);
-  add(headG, Geo.sphere, col, 0, 0, 0, head.w * 0.95, head.h * 0.9, head.d * 0.95);
-  add(headG, Geo.box, col, 0, -0.05, head.d * 0.72, head.w * 0.62, head.h * 0.55, head.d * 0.7, 0.08, 0, 0);
-  add(headG, Geo.box, TOON(C.hoof), 0, -0.06, head.d * 1.04, head.w * 0.42, head.h * 0.3, head.d * 0.22);
-  for (const sx of [-1, 1]) {
-    add(headG, Geo.sphere, eyeM, sx * head.w * 0.46, 0.04, head.d * 0.5, 0.045, 0.05, 0.04);
-    if (C.eyeGlow) glowSprite(headG, C.eye, 0.36, sx * head.w * 0.5, 0.05, head.d * 0.55, 0.7);
+  const tail = new THREE.Group(); tail.position.set(0, 1.1, -.55); g.add(tail);
+  const tailM = capM(.1, .5, color, 0, -.1, -.2); tailM.rotation.x = .9; tail.add(tailM);
+  g.userData.rig = 'wolf'; g.userData.parts = { body, head, legs, tail };
+  g.userData.height = 1.6 * scale; g.userData.radius = .62 * scale;
+  return g;
+}
+function makeGoblin(color = '#7bab58') {
+  const g = buildHumanoid({ skin: color, hair: '#3a2c1a', cloth: '#6b4b35', cloth2: '#4a3a2a', accent: '#d9b45c', boot: '#3a2c22', ears: true, weapon: 'club', scale: .82 });
+  g.userData.rig = 'humanoid'; g.userData.height = 1.55; g.userData.radius = .48;
+  return g;
+}
+function makeSpider(color = '#584684') {
+  const g = new THREE.Group();
+  const ab = sphM(.62, color, 0, .75, -.28, 1, .85, 1.2); g.add(ab);
+  const head = sphM(.38, color, 0, .72, .48, 1, .8, .9); g.add(head);
+  for (const s of [-1, 1]) {
+    g.add(sphM(.06, '#ff6b7d', .13 * s, .8, .78), sphM(.025, '#fff', .13 * s, .82, .84));
   }
-  if (kind === 'horse') {
-    for (const sx of [-1, 1]) add(headG, Geo.cone, col, sx * 0.1, 0.22, -0.1, 0.065, 0.22, 0.065, -0.15, 0, sx * -0.15);
-    add(headG, Geo.cone, TOON(C.accent), 0, 0.14, 0.16, 0.09, 0.22, 0.08, 0.75, 0, 0);
-    const maneC = TOON(C.mane || C.accent);
-    for (let i = 0; i < 5; i++) add(body, Geo.cone, maneC, 0, 1.62 + i * 0.13, 0.52 + i * 0.09, 0.1, 0.28, 0.1, 0.9, 0, 0);
-    add(body, Geo.capsule, maneC, 0, 1.3, -0.82, 0.11, 0.3, 0.1, -0.85, 0, 0);
-    add(body, Geo.cone, maneC, 0, 1.08, -1.05, 0.12, 0.34, 0.12, -1.9, 0, 0);
-  } else if (kind === 'wolf') {
-    for (const sx of [-1, 1]) add(headG, Geo.cone, col, sx * 0.12, 0.26, -0.06, 0.075, 0.26, 0.06, -0.12, 0, sx * -0.18);
-    for (const sx of [-1, 1]) add(headG, Geo.sphere, TOON(C.accent), sx * 0.065, 0.11, 0.1, 0.03, 0.03, 0.025);
-    for (const sx of [-1, 1]) add(headG, Geo.cone, TOON('#ffffff'), sx * 0.08, -0.13, head.d * 0.95, 0.035, 0.12, 0.035, Math.PI, 0, 0);
-    const maneM = TOON(C.mane || shade(C.color, 0.12));
-    add(body, Geo.sphere, maneM, 0, 1.08, 0.36, 0.27, 0.28, 0.24);
-    for (let i = 0; i < 4; i++) add(body, Geo.cone, maneM, 0, by + bh * 0.95, 0.3 - i * 0.22, 0.1, 0.3, 0.12, -0.55, 0, 0);
-    add(body, Geo.capsule, maneM, 0, 1.02, -0.74, 0.13, 0.34, 0.13, -1.05, 0, 0);
-    add(body, Geo.sphere, TOON(C.accent), 0, 0.86, -1.02, 0.11, 0.11, 0.14);
-  } else { // dragão
-    for (const sx of [-1, 1]) {
-      add(headG, Geo.cone, accentM, sx * 0.12, 0.2, -0.1, 0.06, 0.34, 0.06, -0.65, 0, sx * -0.3);
-      add(headG, Geo.cone, col, sx * 0.16, 0.06, -0.16, 0.06, 0.2, 0.06, -0.9, 0, sx * -0.55);
-    }
-    for (let i = 0; i < 6; i++) add(body, Geo.cone, accentM, 0, by + bh * 0.95, 0.44 - i * 0.19, 0.075, 0.26 - i * 0.015, 0.1, -0.45, 0, 0);
-    for (let i = 0; i < 4; i++) add(body, Geo.cone, col, 0, 0.95 - i * 0.09, -0.72 - i * 0.24, 0.12 - i * 0.018, 0.36, 0.12 - i * 0.018, -1.85 + i * 0.18, 0, 0);
-    add(body, Geo.cone, accentM, 0, 0.62, -1.7, 0.06, 0.24, 0.06, -2.3, 0, 0);
-    // asas
-    const wings = [];
-    for (const sx of [-1, 1]) {
-      const w = new THREE.Group(); w.position.set(sx * bw * 0.65, by + bh * 0.45, 0.12); body.add(w);
-      const mem = new THREE.MeshBasicMaterial({ color: C.wingColor, transparent: true, opacity: 0.8, side: THREE.DoubleSide });
-      const p1 = add(w, Geo.box, mem, sx * 0.62, 0.28, -0.18, 1.25, 0.06, 0.62, 0.1, sx * -0.35, sx * 0.42);
-      const p2 = add(w, Geo.box, mem, sx * 0.82, -0.05, -0.42, 1.0, 0.06, 0.5, 0.25, sx * -0.5, sx * -0.15);
-      add(w, Geo.box, col, sx * 0.55, 0.3, -0.16, 1.2, 0.09, 0.09, 0.1, sx * -0.35, sx * 0.42);
-      add(w, Geo.cone, accentM, sx * 1.18, 0.52, -0.3, 0.07, 0.24, 0.07, 0, 0, sx * -0.9);
-      wings.push(w); wingList.push(w);
-    }
+  const legs = [];
+  for (let i = 0; i < 4; i++) for (const s of [-1, 1]) {
+    const l = new THREE.Group(); l.position.set(.28 * s, .7, .3 - i * .22); g.add(l);
+    const upper = capM(.045, .42, color, .2 * s, .05, 0); upper.rotation.z = s * -1.05; l.add(upper);
+    const lower = capM(.035, .4, color, .42 * s, -.18, 0); lower.rotation.z = s * -.5; l.add(lower);
+    legs.push(l);
   }
-  // sela
-  if (C.saddle) {
-    add(body, Geo.box, TOON(C.saddle), 0, by + bh + 0.01, -0.02, bw * 1.55, 0.07, bl * 1.05);
-    add(body, Geo.box, TOON(C.saddleColor), 0, by + bh - 0.03, -0.02, bw * 1.72, 0.045, bl * 1.3);
-    for (const sx of [-1, 1]) add(body, Geo.box, TOON('#6b4a2c'), sx * bw * 0.95, by - 0.02, 0.02, 0.04, 0.55, 0.12);
-    add(body, Geo.box, accentM, 0, by + bh + 0.07, 0.2, 0.08, 0.12, 0.08);
+  g.userData.rig = 'spider'; g.userData.parts = { body: ab, head, legs };
+  g.userData.height = 1.25; g.userData.radius = .8;
+  return g;
+}
+function makeSkeleton(color = '#e9e5d6') {
+  const g = buildHumanoid({ skin: color, hair: color, cloth: '#3a3a44', cloth2: '#2e2e38', accent: '#8b8f9c', boot: '#2e2e38', weapon: 'sword', weaponColor: '#b9c6d8' });
+  const p = g.userData.parts;
+  p.head.children.forEach(c => { if (c.material && c.material.color) { /* mantém */ } });
+  // costelas
+  for (let i = 0; i < 3; i++) { const rib = mesh(new THREE.TorusGeometry(.2, .025, 4, 12, Math.PI), toonMat(color), 0, 1.2 - i * .11, .13); rib.rotation.x = Math.PI / 2; rib.rotation.z = Math.PI; g.add(rib); }
+  g.userData.rig = 'humanoid'; g.userData.height = 1.9; g.userData.radius = .5;
+  return g;
+}
+function makeGolem(color = '#8b8f9c') {
+  const g = new THREE.Group();
+  const core = sphM(.28, '#8fe9ff', 0, 1.35, .05); core.material = new THREE.MeshBasicMaterial({ color: 0x9ff0ff });
+  const glow = glowSprite('#8fe9ff', 1.4, .7); glow.position.copy(core.position);
+  const torso = mesh(new THREE.IcosahedronGeometry(.62, 0), toonMat(color), 0, 1.3, 0); torso.scale.set(1.15, 1.2, .9);
+  const head = mesh(new THREE.IcosahedronGeometry(.34, 0), toonMat(color), 0, 2.0, .08);
+  const eyeL = sphM(.05, '#a9f0ff', -.12, 2.04, .35); const eyeR = sphM(.05, '#a9f0ff', .12, 2.04, .35);
+  const arms = [];
+  for (const s of [-1, 1]) {
+    const a = new THREE.Group(); a.position.set(.62 * s, 1.62, 0); g.add(a);
+    a.add(mesh(new THREE.IcosahedronGeometry(.26, 0), toonMat(color), 0, -.26, 0));
+    a.add(mesh(new THREE.IcosahedronGeometry(.22, 0), toonMat(color), 0, -.72, 0));
+    arms.push(a);
   }
-  if (kind === 'dragon' && !C.saddle) { /* sem sela para inimigos */ }
-  root.add(blobShadow((kind === 'dragon' ? 1.3 : kind === 'horse' ? 1.0 : 0.9) * C.scale));
-  root.scale.setScalar(C.scale);
-  const seat = kind === 'dragon' ? 1.75 : kind === 'horse' ? 1.52 : 1.36;
-  root.userData = Object.assign(root.userData || {}, { parts: { body, legs, headG, neckG, wings: wingList, tail: null }, kind, seat: seat * C.scale, height: (kind === 'dragon' ? 2.9 : kind === 'horse' ? 2.3 : 1.75) * C.scale, wings: wingList });
-  return root;
+  const legs = [];
+  for (const s of [-1, 1]) {
+    const l = new THREE.Group(); l.position.set(.3 * s, .72, 0); g.add(l);
+    l.add(mesh(new THREE.IcosahedronGeometry(.28, 0), toonMat(color), 0, -.22, 0));
+    l.add(mesh(new THREE.IcosahedronGeometry(.26, 0), toonMat(color), 0, -.62, 0));
+    legs.push(l);
+  }
+  g.add(torso, head, core, glow, eyeL, eyeR);
+  g.userData.rig = 'golem'; g.userData.parts = { torso, head, arms, legs, core };
+  g.userData.height = 2.5; g.userData.radius = .9;
+  return g;
+}
+function makeWisp(color = '#a9e8ff') {
+  const g = new THREE.Group();
+  const orb = sphM(.3, '#e8fbff', 0, 1.2, 0); orb.material = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const glow = glowSprite(color, 2.6, .85); glow.position.y = 1.2;
+  const rings = [];
+  for (let i = 0; i < 2; i++) {
+    const r = mesh(new THREE.TorusGeometry(.45 + i * .16, .02, 4, 22), glowMat(color, .85), 0, 1.2, 0);
+    r.rotation.x = Math.PI / 2 + i * .6; rings.push(r); g.add(r);
+  }
+  g.add(orb, glow);
+  g.userData.rig = 'wisp'; g.userData.parts = { orb, rings };
+  g.userData.height = 1.7; g.userData.radius = .6;
+  return g;
+}
+function makeScorpion(color = '#b98a4a') {
+  const g = new THREE.Group();
+  const body = sphM(.45, color, 0, .55, 0, 1.1, .8, 1.4); g.add(body);
+  const head = sphM(.28, color, 0, .55, .55, 1, .85, .9); g.add(head);
+  g.add(sphM(.04, '#ff6b4a', -.1, .63, .78), sphM(.04, '#ff6b4a', .1, .63, .78));
+  const claws = [];
+  for (const s of [-1, 1]) {
+    const c = new THREE.Group(); c.position.set(.42 * s, .55, .45); g.add(c);
+    c.add(capM(.06, .34, color, .1 * s, .05, .18));
+    const pincer = sphM(.17, color, .28 * s, .1, .34, 1.2, .8, 1); c.add(pincer);
+    claws.push(c);
+  }
+  const tail = new THREE.Group(); tail.position.set(0, .7, -.4); g.add(tail);
+  const segs = [];
+  let parent = tail;
+  for (let i = 0; i < 4; i++) {
+    const s = new THREE.Group(); s.position.set(0, .18, -.18); parent.add(s);
+    s.add(sphM(.14 - i * .015, color, 0, 0, -.1)); segs.push(s); parent = s;
+  }
+  parent.add(coneM(.1, .28, '#ff8a54', 0, .12, -.16, 5));
+  const legs = [];
+  for (let i = 0; i < 3; i++) for (const s of [-1, 1]) {
+    const l = new THREE.Group(); l.position.set(.3 * s, .45, .25 - i * .22); g.add(l);
+    const u = capM(.035, .36, color, .16 * s, 0, 0); u.rotation.z = s * -1.1; l.add(u); legs.push(l);
+  }
+  g.userData.rig = 'scorpion'; g.userData.parts = { body, head, claws, tail, segs, legs };
+  g.userData.height = 1.3; g.userData.radius = .85;
+  return g;
+}
+function makeCultist(color = '#7a3346') {
+  const g = buildHumanoid({ skin: '#d8b49a', hair: '#2a2030', cloth: color, cloth2: '#2c2030', accent: '#ff9b5c', boot: '#241c26', robe: true, hood: true, weapon: 'staff', weaponColor: '#c39bff' });
+  const p = g.userData.parts;
+  const glow = glowSprite('#ff8a54', 1.1, .7); glow.position.set(.34, 1.2, .2); g.add(glow);
+  g.userData.rig = 'humanoid'; g.userData.height = 2; g.userData.radius = .52;
+  return g;
+}
+function makeDragon(color = '#c9643d', scale = 1) {
+  const g = new THREE.Group(); g.scale.setScalar(scale);
+  const body = capM(.55, .9, color, 0, 1.35, 0); body.rotation.z = Math.PI / 2; g.add(body);
+  const neck = new THREE.Group(); neck.position.set(0, 1.6, .45); g.add(neck);
+  neck.add(capM(.28, .7, color, 0, .3, .12));
+  const head = new THREE.Group(); head.position.set(0, .7, .3); neck.add(head);
+  head.add(sphM(.36, color, 0, 0, .1, 1, .9, 1.2));
+  head.add(sphM(.22, color, 0, -.05, .42, 1, .8, 1.1));
+  head.add(sphM(.06, '#ffd35c', -.15, .1, .32), sphM(.06, '#ffd35c', .15, .1, .32));
+  for (const s of [-1, 1]) { const h = coneM(.08, .3, '#e8dcc1', .17 * s, .28, -.06, 5); h.rotation.z = s * -.3; head.add(h); }
+  const jaw = boxM(.28, .08, .3, '#8a3a2a', 0, -.18, .38); head.add(jaw);
+  const wings = [];
+  for (const s of [-1, 1]) {
+    const w = new THREE.Group(); w.position.set(.4 * s, 1.65, 0); g.add(w);
+    const shape = new THREE.Shape();
+    shape.moveTo(0, 0); shape.lineTo(.9 * s, .55); shape.lineTo(1.25 * s, .1); shape.lineTo(.95 * s, -.35); shape.lineTo(.35 * s, -.22); shape.closePath();
+    const geo = new THREE.ShapeGeometry(shape);
+    const wing = new THREE.Mesh(geo, new THREE.MeshToonMaterial({ color: s < 0 ? color : color, gradientMap: TOON_GRAD, side: THREE.DoubleSide, transparent: true, opacity: .92 }));
+    wing.castShadow = true; w.add(wing); wings.push(w);
+  }
+  const tail = new THREE.Group(); tail.position.set(0, 1.35, -.5); g.add(tail);
+  const tailM = capM(.24, 1.1, color, 0, -.15, -.5); tailM.rotation.x = 1.35; tail.add(tailM);
+  tail.add(coneM(.14, .4, '#e8dcc1', 0, -.5, -1.0, 5));
+  const legs = [];
+  for (const [x, z] of [[-.38, .35], [.38, .35], [-.4, -.32], [.4, -.32]]) {
+    const l = new THREE.Group(); l.position.set(x, .95, z); g.add(l);
+    l.add(capM(.13, .5, color, 0, -.22, 0)); l.add(boxM(.2, .1, .3, '#5a2e22', 0, -.5, .06)); legs.push(l);
+  }
+  g.userData.rig = 'dragon'; g.userData.parts = { body, neck, head, wings, tail, legs };
+  g.userData.height = 2.7 * scale; g.userData.radius = 1.1 * scale;
+  return g;
+}
+function makeEnemyModel(modelKey, color) {
+  switch (modelKey) {
+    case 'slime': return makeSlime(color);
+    case 'wolf': return makeWolf(color);
+    case 'goblin': return makeGoblin(color);
+    case 'spider': return makeSpider(color);
+    case 'skeleton': return makeSkeleton(color);
+    case 'golem': return makeGolem(color);
+    case 'wisp': return makeWisp(color);
+    case 'scorpion': return makeScorpion(color);
+    case 'cultist': return makeCultist(color);
+    case 'dragon': return makeDragon(color);
+    default: return makeSlime(color);
+  }
 }
 
-function buildMountModel(mountId) {
-  const def = MOUNTS[mountId] || MOUNTS.corcel;
-  if (def.model === 'horse') return buildBeast('horse', { color: def.color, belly: '#dcd6c8', accent: def.accent, mane: def.accent, saddle: '#f6c66b', hoof: '#5a4634', eye: '#3a4a7a', eyeGlow: false, scale: 1.08 });
-  if (def.model === 'wolf') return buildBeast('wolf', { color: def.color, belly: '#8c9ab8', legColor: '#4c5a78', accent: def.accent, mane: '#3f4b6a', saddle: '#9fe8ff', hoof: '#2f3a52', eye: '#9fe8ff', eyeGlow: true, scale: 1.15 });
-  return buildBeast('dragon', { color: def.color, belly: '#e6f7ff', legColor: '#74c9e8', accent: '#ffffff', wingColor: '#b7efff', saddle: '#f6c66b', saddleColor: '#4d7fb8', hoof: '#4f8fb8', eye: '#ffd27a', eyeGlow: true, scale: 1.18 });
+// ---------- MONTARIAS ----------
+function makeMountModel(key) {
+  if (key === 'corcel') {
+    const g = new THREE.Group();
+    const body = capM(.38, .95, '#e7d4b0', 0, 1.25, 0); body.rotation.z = Math.PI / 2; g.add(body);
+    const neck = new THREE.Group(); neck.position.set(0, 1.5, .5); neck.rotation.x = -.35; g.add(neck);
+    neck.add(capM(.19, .5, '#e7d4b0', 0, .25, 0));
+    const head = new THREE.Group(); head.position.set(0, .55, .05); neck.add(head);
+    head.add(sphM(.22, '#e7d4b0', 0, 0, .1, 1, .9, 1.3));
+    head.add(sphM(.16, '#d9c49e', 0, -.05, .32, .9, .7, 1));
+    head.add(sphM(.035, '#24201c', -.09, .06, .18), sphM(.035, '#24201c', .09, .06, .18));
+    const mane = boxM(.12, .5, .18, '#8a5a36', 0, .3, -.1); neck.add(mane);
+    const ears = [coneM(.05, .16, '#e7d4b0', -.1, .2, 0, 4), coneM(.05, .16, '#e7d4b0', .1, .2, 0, 4)]; head.add(...ears);
+    const legs = [];
+    for (const [x, z] of [[-.22, .42], [.22, .42], [-.22, -.42], [.22, -.42]]) {
+      const l = new THREE.Group(); l.position.set(x, .95, z); g.add(l);
+      l.add(capM(.08, .45, '#e7d4b0', 0, -.25, 0)); l.add(boxM(.13, .08, .18, '#6b4b35', 0, -.5, .03)); legs.push(l);
+    }
+    const tail = capM(.1, .7, '#8a5a36', 0, 1.3, -.62); tail.rotation.x = -.9; g.add(tail);
+    const saddle = boxM(.46, .12, .5, '#8a3a2a', 0, 1.6, -.02); g.add(saddle);
+    g.userData.rig = 'mount'; g.userData.parts = { legs, neck, head, tail, wings: [] };
+    g.userData.height = 2.1; return g;
+  }
+  if (key === 'lobo') {
+    const g = makeWolf('#6e7c95', 1.45);
+    const saddle = boxM(.5, .13, .55, '#4a3a5a', 0, 1.35, 0); g.add(saddle);
+    g.userData.rig = 'mount'; return g;
+  }
+  const g = makeDragon('#9fe8ff', 1.3);
+  const saddle = boxM(.55, .14, .6, '#4a3a5a', 0, 1.85, 0); g.add(saddle);
+  g.userData.rig = 'mount'; return g;
+}
+
+// ---------- ANIMAÇÃO ----------
+function animateModel(m, t, speed = 0, attack = 0, extra = {}) {
+  const p = m.userData.parts; if (!p) return;
+  const rig = m.userData.rig;
+  const walk = clamp(speed / 6, 0, 1.4);
+  const ph = m.userData.phase || 0;
+  if (rig === 'humanoid') {
+    const s = Math.sin(t * (6 + walk * 5) + ph);
+    const c = Math.cos(t * (6 + walk * 5) + ph);
+    if (p.lLeg) p.lLeg.rotation.x = s * .62 * walk;
+    if (p.rLeg) p.rLeg.rotation.x = -s * .62 * walk;
+    if (p.lArm) { p.lArm.rotation.x = -s * .5 * walk; p.lArm.rotation.z = -.08; }
+    if (p.rArm) {
+      p.rArm.rotation.x = s * .5 * walk;
+      p.rArm.rotation.z = .08;
+      if (attack > 0) {
+        const a = attack;
+        p.rArm.rotation.x = lerp(-2.35, .85, a * a);
+        p.rArm.rotation.z = lerp(.5, -.15, a);
+        if (p.torso) p.torso.rotation.y = lerp(.35, -.5, a);
+      } else if (p.torso) p.torso.rotation.y *= .9;
+    }
+    if (p.torso) p.torso.position.y = 1.16 + Math.abs(s) * .035 * walk + Math.sin(t * 1.8 + ph) * .008;
+    if (p.head) p.head.rotation.y = Math.sin(t * .7 + ph) * .06;
+    if (extra.cast) { if (p.lArm) p.lArm.rotation.x = -1.4; if (p.rArm) p.rArm.rotation.x = -1.5; }
+    if (extra.sit) { p.lLeg.rotation.x = -1.2; p.rLeg.rotation.x = -1.2; }
+  } else if (rig === 'slime') {
+    const b = Math.abs(Math.sin(t * 3 + ph));
+    p.body.scale.set(1 + b * .08, .85 - b * .12, 1 + b * .08);
+    p.body.position.y = .6 + b * .12;
+    if (p.core) p.core.position.y = .58 + b * .12;
+  } else if (rig === 'wolf') {
+    const s = Math.sin(t * (5 + walk * 6) + ph);
+    for (let i = 0; i < p.legs.length; i++) p.legs[i].rotation.x = (i % 2 ? -1 : 1) * s * .6 * Math.max(.25, walk);
+    if (p.tail) p.tail.rotation.y = Math.sin(t * 4 + ph) * .45;
+    if (p.head) p.head.rotation.x = Math.sin(t * 1.2 + ph) * .05 + (attack > 0 ? .35 : 0);
+    if (p.body) p.body.position.y = 1.02 + Math.abs(s) * .03 * walk;
+  } else if (rig === 'spider') {
+    for (let i = 0; i < p.legs.length; i++) {
+      const s = Math.sin(t * 8 + i * 1.7 + ph);
+      p.legs[i].rotation.z = s * .18;
+      p.legs[i].rotation.x = Math.cos(t * 8 + i * 1.7) * .16;
+    }
+    if (p.body) p.body.position.y = .75 + Math.sin(t * 4 + ph) * .04;
+    if (p.head) p.head.position.y = .72 + Math.sin(t * 4 + ph) * .04;
+  } else if (rig === 'golem') {
+    const s = Math.sin(t * 2 + ph);
+    p.arms[0].rotation.x = s * .25; p.arms[1].rotation.x = -s * .25;
+    p.legs[0].rotation.x = -s * .3; p.legs[1].rotation.x = s * .3;
+    if (p.core) p.core.scale.setScalar(1 + Math.sin(t * 4) * .12);
+    if (attack > 0) { p.arms[0].rotation.x = -1.8; p.arms[1].rotation.x = -1.8; }
+  } else if (rig === 'wisp') {
+    if (p.orb) p.orb.position.y = 1.2 + Math.sin(t * 2 + ph) * .16;
+    for (let i = 0; i < p.rings.length; i++) {
+      p.rings[i].rotation.z += .02;
+      p.rings[i].rotation.y += .015;
+      p.rings[i].position.y = 1.2 + Math.sin(t * 2 + ph) * .16;
+    }
+  } else if (rig === 'scorpion') {
+    const s = Math.sin(t * 6 + ph);
+    for (let i = 0; i < p.legs.length; i++) p.legs[i].rotation.x = (i % 2 ? -1 : 1) * s * .25;
+    if (p.tail) p.tail.rotation.x = Math.sin(t * 1.8 + ph) * .12;
+    p.claws[0].rotation.z = Math.sin(t * 2 + ph) * .15;
+    p.claws[1].rotation.z = -Math.sin(t * 2 + ph) * .15;
+  } else if (rig === 'dragon') {
+    const s = Math.sin(t * 3.2 + ph);
+    if (p.wings) { p.wings[0].rotation.z = .25 + s * .35; p.wings[1].rotation.z = -.25 - s * .35; }
+    if (p.tail) p.tail.rotation.y = Math.sin(t * 2 + ph) * .3;
+    for (let i = 0; i < p.legs.length; i++) p.legs[i].rotation.x = (i % 2 ? -1 : 1) * s * .2;
+    if (p.neck) p.neck.rotation.x = -.35 + Math.sin(t * 1.4 + ph) * .08;
+    if (attack > 0) { p.neck.rotation.x = .35; p.head.rotation.x = .3; }
+  } else if (rig === 'mount') {
+    const s = Math.sin(t * (5 + walk * 7) + ph);
+    for (let i = 0; i < p.legs.length; i++) p.legs[i].rotation.x = (i % 2 ? -1 : 1) * s * .7 * Math.max(.2, walk);
+    if (p.tail) p.tail.rotation.y = Math.sin(t * 3) * .3;
+    if (p.wings && p.wings.length) { p.wings[0].rotation.z = .2 + Math.sin(t * 3) * .3; p.wings[1].rotation.z = -.2 - Math.sin(t * 3) * .3; }
+  }
+}
+
+function disposeModel(m) {
+  if (!m) return;
+  ENGINE.scene.remove(m);
+  m.traverse(o => {
+    if (o.geometry) o.geometry.dispose();
+    if (o.material && o.material.map && !GLOW_CACHE.has(o.material.color?.getHexString?.())) { }
+  });
 }
