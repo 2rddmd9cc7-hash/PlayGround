@@ -496,6 +496,18 @@ const ENGINE = {
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(innerWidth, innerHeight);
   },
+  applyQuality() {
+    if (!this.renderer) return;
+    const low = gameState.settings.quality === 'low';
+    this.renderer.setPixelRatio(low ? 1 : Math.min(devicePixelRatio || 1, 2));
+    if (this.sun && this.sun.shadow) {
+      const size = low ? 1024 : 2048;
+      if (this.sun.shadow.mapSize.x !== size) {
+        this.sun.shadow.mapSize.set(size, size);
+        if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
+      }
+    }
+  },
   bindInput() {
     const c = this.canvas;
     c.addEventListener('contextmenu', e => e.preventDefault());
@@ -3088,8 +3100,15 @@ const SYS = {
   getOffers(guildId) {
     if (!this.offers[guildId]) {
       const lv = gameState.player?.level || 1;
-      const arr = [this.makeQuest(guildId, 'kill', lv), this.makeQuest(guildId, 'kill', lv), this.makeQuest(guildId, 'collect', lv)];
-      this.offers[guildId] = arr.filter(Boolean);
+      const used = new Set();
+      const makeUnique = kind => {
+        for (let i = 0; i < 16; i++) {
+          const q = this.makeQuest(guildId, kind, lv);
+          if (q && !used.has(q.title)) { used.add(q.title); return q; }
+        }
+        return this.makeQuest(guildId, kind, lv);
+      };
+      this.offers[guildId] = [makeUnique('kill'), makeUnique('kill'), makeUnique('collect')].filter(Boolean);
     }
     return this.offers[guildId];
   },
@@ -3290,6 +3309,7 @@ const SYS = {
       p.pos.set(x, terrainHeight(x, z), z);
       p.model.position.copy(p.pos); p.model.rotation.z = 0;
       gameState.settings = Object.assign({}, gameState.settings, data.settings || {});
+      ENGINE.applyQuality();
       gameState.tutorial = data.tutorial || { move: false, attack: false, skill: false, talk: false, quest: false };
       gameState.tutorialDone = TUTORIAL_STEPS.every(s => gameState.tutorial[s.id]);
       gameState.time = data.time || 0;
@@ -4453,7 +4473,7 @@ Object.assign(UI, {
       case 'toggleinvert': gameState.settings.invertY = !gameState.settings.invertY; this.openMenu('settings'); break;
       case 'togglequality':
         gameState.settings.quality = gameState.settings.quality === 'low' ? 'high' : 'low';
-        ENGINE.renderer.setPixelRatio(gameState.settings.quality === 'low' ? 1 : Math.min(devicePixelRatio || 1, 2));
+        ENGINE.applyQuality();
         this.openMenu('settings');
         break;
       case 'clearwaypoint': WORLD.setWaypoint(null); this.toast('Destino removido.', ''); this.openMenu('map'); break;
@@ -4854,7 +4874,6 @@ function interact() {
   const it = WORLD.nearestInteractable(p.pos);
   if (!it) { UI.toast('Nada para interagir por perto.', ''); return; }
   SFX.init();
-  SYS.flag('talk');
   if (it.type === 'shrine') {
     p.hp = p.maxHp; p.mp = p.maxMp; p.poison = null; p.slowT = 0;
     p.lastShrine = it.pos.clone();

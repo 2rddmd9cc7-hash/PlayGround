@@ -56,8 +56,15 @@ const SYS = {
   getOffers(guildId) {
     if (!this.offers[guildId]) {
       const lv = gameState.player?.level || 1;
-      const arr = [this.makeQuest(guildId, 'kill', lv), this.makeQuest(guildId, 'kill', lv), this.makeQuest(guildId, 'collect', lv)];
-      this.offers[guildId] = arr.filter(Boolean);
+      const used = new Set();
+      const makeUnique = kind => {
+        for (let i = 0; i < 16; i++) {
+          const q = this.makeQuest(guildId, kind, lv);
+          if (q && !used.has(q.title)) { used.add(q.title); return q; }
+        }
+        return this.makeQuest(guildId, kind, lv);
+      };
+      this.offers[guildId] = [makeUnique('kill'), makeUnique('kill'), makeUnique('collect')].filter(Boolean);
     }
     return this.offers[guildId];
   },
@@ -258,6 +265,7 @@ const SYS = {
       p.pos.set(x, terrainHeight(x, z), z);
       p.model.position.copy(p.pos); p.model.rotation.z = 0;
       gameState.settings = Object.assign({}, gameState.settings, data.settings || {});
+      ENGINE.applyQuality();
       gameState.tutorial = data.tutorial || { move: false, attack: false, skill: false, talk: false, quest: false };
       gameState.tutorialDone = TUTORIAL_STEPS.every(s => gameState.tutorial[s.id]);
       gameState.time = data.time || 0;

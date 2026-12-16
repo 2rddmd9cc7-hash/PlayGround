@@ -137,6 +137,18 @@ const ENGINE = {
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(innerWidth, innerHeight);
   },
+  applyQuality() {
+    if (!this.renderer) return;
+    const low = gameState.settings.quality === 'low';
+    this.renderer.setPixelRatio(low ? 1 : Math.min(devicePixelRatio || 1, 2));
+    if (this.sun && this.sun.shadow) {
+      const size = low ? 1024 : 2048;
+      if (this.sun.shadow.mapSize.x !== size) {
+        this.sun.shadow.mapSize.set(size, size);
+        if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
+      }
+    }
+  },
   bindInput() {
     const c = this.canvas;
     c.addEventListener('contextmenu', e => e.preventDefault());

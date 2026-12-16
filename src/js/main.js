@@ -17,7 +17,6 @@ function interact() {
   const it = WORLD.nearestInteractable(p.pos);
   if (!it) { UI.toast('Nada para interagir por perto.', ''); return; }
   SFX.init();
-  SYS.flag('talk');
   if (it.type === 'shrine') {
     p.hp = p.maxHp; p.mp = p.maxMp; p.poison = null; p.slowT = 0;
     p.lastShrine = it.pos.clone();
