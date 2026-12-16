@@ -337,7 +337,7 @@ Object.assign(UI, {
       case 'toggleinvert': gameState.settings.invertY = !gameState.settings.invertY; this.openMenu('settings'); break;
       case 'togglequality':
         gameState.settings.quality = gameState.settings.quality === 'low' ? 'high' : 'low';
-        ENGINE.renderer.setPixelRatio(gameState.settings.quality === 'low' ? 1 : Math.min(devicePixelRatio || 1, 2));
+        ENGINE.applyQuality();
         this.openMenu('settings');
         break;
       case 'clearwaypoint': WORLD.setWaypoint(null); this.toast('Destino removido.', ''); this.openMenu('map'); break;
