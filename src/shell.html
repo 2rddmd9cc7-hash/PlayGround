@@ -3,13 +3,103 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-<title>FOME ETERNA — RPG de Mundo Aberto</title>
+<title>ECLIPSE — O Despertar dos Mundos</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='26' fill='%23121626'/%3E%3Cpath d='M40 12a22 22 0 1 0 12 32A18 18 0 0 1 40 12z' fill='%23f6c66b'/%3E%3C/svg%3E">
 <style>/*__CSS__*/</style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js"}}</script>
 </head>
 <body>
 <div id="game-root"></div>
-<div id="ui-root"></div>
+<div id="ui-root">
+  <div id="loading">
+    <div class="rune">✦</div>
+    <h2>ECLIPSE</h2>
+    <p id="loading-text">Tecendo os mundos, erguendo montanhas e acendendo as estrelas…</p>
+  </div>
+
+  <div id="title-screen" class="hidden">
+    <div class="title-left">
+      <div class="eyebrow">RPG de mundo aberto · Ação em tempo real</div>
+      <h1 class="logo"><span>Eclipse</span><em>O Despertar dos Mundos</em></h1>
+      <p class="tagline">Quando a lua devorou o sol, quatro heróis despertaram. Escolha o seu caminho, cruze quatro reinos e enfrente o que dorme sob o eclipse.</p>
+      <div class="class-grid" id="class-grid"></div>
+      <div class="class-detail" id="class-detail"></div>
+      <div class="title-actions">
+        <button class="btn primary" id="btn-start">⚔ Iniciar Jornada</button>
+        <button class="btn" id="btn-continue">▶ Continuar</button>
+        <button class="btn ghost" id="btn-audio-title">🔊 Som: Ligado</button>
+      </div>
+    </div>
+    <div class="title-right-note"><b>WASD</b> mover · <b>Mouse</b> câmera · <b>Clique</b> atacar<br><b>1–4</b> habilidades · <b>Espaço</b> esquiva · <b>E</b> interagir</div>
+  </div>
+
+  <div id="hud" class="hidden">
+    <div class="hud-tl">
+      <div class="minimap-wrap">
+        <canvas id="minimap" width="300" height="300"></canvas>
+        <div class="compass-n">N</div>
+        <div class="region-chip" id="region-chip">Vale da Aurora</div>
+      </div>
+      <div class="vitals">
+        <div class="v-top">
+          <span class="v-name" id="p-name">Herói</span>
+          <span class="v-lvl" id="p-level">Nv 1</span>
+          <span class="rank-badge" id="p-rank">Viajante</span>
+          <span class="guild-mini" id="p-guild"></span>
+        </div>
+        <div class="bar hp"><i id="hp-fill"></i><span><b>HP</b><em id="hp-text">0 / 0</em></span></div>
+        <div class="bar mp"><i id="mp-fill"></i><span><b>MP</b><em id="mp-text">0 / 0</em></span></div>
+        <div class="bar st xp"><i id="xp-fill"></i></div>
+      </div>
+    </div>
+    <div class="hud-tr">
+      <div class="tr-row">
+        <span class="chip gold" id="gold-chip">🪙 0</span>
+        <span class="chip" id="mount-chip" title="Montaria">🐎 Nenhuma</span>
+      </div>
+      <div class="tr-row">
+        <button class="icon-btn" data-open="char" title="Personagem (C)">👤</button>
+        <button class="icon-btn" data-open="inv" title="Inventário (I)">🎒</button>
+        <button class="icon-btn" data-open="quests" title="Missões (L)">📜</button>
+        <button class="icon-btn" data-open="map" title="Mapa (M)">🗺</button>
+        <button class="icon-btn" id="btn-audio" title="Som">🔊</button>
+        <button class="icon-btn" data-open="pause" title="Menu (Esc)">☰</button>
+      </div>
+    </div>
+    <div id="quest-tracker"></div>
+    <div id="boss-bar" class="hidden">
+      <div class="boss-name" id="boss-name">Chefe</div>
+      <div class="bar"><i id="boss-fill"></i></div>
+      <div class="boss-sub" id="boss-sub">Guardião da região</div>
+    </div>
+    <div id="tutorial-box" class="hidden"></div>
+    <div id="prompt" class="hidden"></div>
+    <div id="charge-wrap" class="hidden"><span>Canalizando</span><div class="bar"><i id="charge-fill"></i></div></div>
+    <div id="hotbar"></div>
+    <div id="zone-title"><b></b><span></span></div>
+    <div id="vignette"></div>
+    <div id="plates-layer"></div>
+    <div id="damage-layer"></div>
+    <div id="toasts"></div>
+    <div id="mobile-controls">
+      <div id="joy-zone"><div id="joy-base"><div id="joy-knob"></div></div></div>
+      <div id="look-zone"></div>
+      <div class="mob-btns">
+        <button class="mbtn attack" data-act="basic" title="Ataque"><canvas width="96" height="96"></canvas></button>
+        <button class="mbtn dodge" data-act="dodge" title="Esquiva"><canvas width="96" height="96"></canvas></button>
+        <button class="mbtn interact" data-act="interact" title="Interagir">E</button>
+        <button class="mbtn s0" data-act="skill" data-i="0"><canvas width="96" height="96"></canvas><span class="mk">1</span><div class="cdmask"></div><div class="cdnum"></div></button>
+        <button class="mbtn s1" data-act="skill" data-i="1"><canvas width="96" height="96"></canvas><span class="mk">2</span><div class="cdmask"></div><div class="cdnum"></div></button>
+        <button class="mbtn s2" data-act="skill" data-i="2"><canvas width="96" height="96"></canvas><span class="mk">3</span><div class="cdmask"></div><div class="cdnum"></div></button>
+        <button class="mbtn ult" data-act="skill" data-i="3"><canvas width="96" height="96"></canvas><span class="mk">4</span><div class="cdmask"></div><div class="cdnum"></div><div class="ultg" style="position:absolute;left:6px;right:6px;bottom:4px;height:3px;background:rgba(255,255,255,.18);border-radius:3px;overflow:hidden"><i style="display:block;height:100%;width:0;background:linear-gradient(90deg,#ffb14a,#fff0a8)"></i></div></button>
+        <button class="mbtn eat" data-act="eat" title="Poção de vida">🧪</button>
+        <button class="mbtn med" data-act="mana" title="Poção de mana">💧</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-layer"></div>
+</div>
 <script type="module">import * as THREE from 'three';
 /*__JS__*/</script>
 </body>
